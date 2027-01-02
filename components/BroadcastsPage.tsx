@@ -75,6 +75,7 @@ export function BroadcastsPage() {
   const [sort, setSort] = useState<SortKey>("newest");
   const [search, setSearch] = useState("");
   const [resuming, setResuming] = useState(false);
+  const [recipFilter, setRecipFilter] = useState<"all" | "failed">("all");
 
   async function load() {
     const res = await fetch("/api/broadcasts", { cache: "no-store" });
@@ -344,24 +345,82 @@ export function BroadcastsPage() {
                   <div className="text-sm font-medium text-red-600">{detail.broadcast.failed}</div>
                 </div>
               </div>
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-wide text-wa-textMuted">
-                Recipients
+              {(() => {
+                const failedRecips = detail.recipients.filter((r: any) => r.status === "failed");
+                const reasonCounts = new Map<string, number>();
+                for (const r of failedRecips) {
+                  const key = (r.error || "Unknown error").trim();
+                  reasonCounts.set(key, (reasonCounts.get(key) || 0) + 1);
+                }
+                const reasons = Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1]);
+                if (reasons.length === 0) return null;
+                return (
+                  <div className="mb-3 rounded border border-red-200 bg-red-50 p-2">
+                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-red-700">
+                      Failure reasons ({failedRecips.length} recipients)
+                    </div>
+                    <ul className="space-y-0.5 text-[11px] text-red-800">
+                      {reasons.map(([msg, count]) => (
+                        <li key={msg} className="flex gap-2">
+                          <span className="min-w-[2ch] font-medium">{count}×</span>
+                          <span className="break-words">{msg}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[10px] font-medium uppercase tracking-wide text-wa-textMuted">
+                  Recipients
+                </div>
+                <div className="flex gap-1 text-[10px]">
+                  <button
+                    onClick={() => setRecipFilter("all")}
+                    className={`rounded px-2 py-0.5 ${
+                      recipFilter === "all"
+                        ? "bg-wa-accent text-white"
+                        : "bg-white text-wa-textMuted hover:bg-gray-100"
+                    }`}
+                  >
+                    All
+                  </button>
+                  <button
+                    onClick={() => setRecipFilter("failed")}
+                    className={`rounded px-2 py-0.5 ${
+                      recipFilter === "failed"
+                        ? "bg-red-600 text-white"
+                        : "bg-white text-wa-textMuted hover:bg-gray-100"
+                    }`}
+                  >
+                    Failed only
+                  </button>
+                </div>
               </div>
               <div className="scroll-thin max-h-[calc(100vh-320px)] overflow-y-auto rounded bg-white">
-                {detail.recipients.map((r: any) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between border-b border-wa-border px-3 py-2"
-                  >
-                    <div>
-                      <div className="text-xs font-medium">{r.name || displayPhone(r.wa_id, user)}</div>
-                      {r.error && (
-                        <div className="text-[10px] text-red-600">{r.error}</div>
-                      )}
+                {detail.recipients
+                  .filter((r: any) => recipFilter === "all" || r.status === "failed")
+                  .map((r: any) => (
+                    <div
+                      key={r.id}
+                      className="flex items-start justify-between gap-2 border-b border-wa-border px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium">
+                          {r.name || displayPhone(r.wa_id, user)}
+                        </div>
+                        {r.name && (
+                          <div className="text-[10px] text-wa-textMuted">
+                            {displayPhone(r.wa_id, user)}
+                          </div>
+                        )}
+                        {r.error && (
+                          <div className="mt-0.5 break-words text-[11px] text-red-600">{r.error}</div>
+                        )}
+                      </div>
+                      <StatusBadge status={r.status} small />
                     </div>
-                    <StatusBadge status={r.status} small />
-                  </div>
-                ))}
+                  ))}
               </div>
             </div>
           </aside>
