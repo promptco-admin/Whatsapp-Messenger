@@ -288,18 +288,23 @@ export function BroadcastsPage() {
               <div className="mb-2">
                 <b>Template:</b> {detail.broadcast.template_name} ({detail.broadcast.language})
               </div>
+              {(() => {
+                const b = detail.broadcast;
+                const pendingLeft = (b.total || 0) - (b.sent || 0) - (b.failed || 0);
+                const canResume =
+                  (b.status === "paused" || b.status === "running") && pendingLeft > 0;
+                return (
               <div className="mb-2 flex items-center gap-2">
                 <b>Status:</b> <StatusBadge status={detail.broadcast.status} />
-                {detail.broadcast.status === "paused" && (
+                {canResume && (
                   <button
                     onClick={async () => {
                       if (resuming) return;
-                      if (
-                        !confirm(
-                          "Resume this broadcast? Only remaining pending recipients will be sent to. Make sure the daily limit issue is resolved first.",
-                        )
-                      )
-                        return;
+                      const prompt =
+                        b.status === "running"
+                          ? `Restart the runner for this broadcast? ${pendingLeft} recipients are still pending — this will pick them up where it left off. Use this if the broadcast appears stalled (no progress after several minutes).`
+                          : "Resume this broadcast? Only remaining pending recipients will be sent to. Make sure the daily limit issue is resolved first.";
+                      if (!confirm(prompt)) return;
                       setResuming(true);
                       try {
                         const res = await fetch(
@@ -321,12 +326,29 @@ export function BroadcastsPage() {
                       }
                     }}
                     disabled={resuming}
-                    className="ml-auto rounded bg-amber-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+                    className={`ml-auto rounded px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50 ${
+                      b.status === "running"
+                        ? "bg-blue-600 hover:bg-blue-700"
+                        : "bg-amber-600 hover:bg-amber-700"
+                    }`}
+                    title={
+                      b.status === "running"
+                        ? "Runner stalled? Click to restart it from the last pending recipient."
+                        : "Resume this paused broadcast."
+                    }
                   >
-                    {resuming ? "Resuming…" : "Resume"}
+                    {resuming
+                      ? b.status === "running"
+                        ? "Restarting…"
+                        : "Resuming…"
+                      : b.status === "running"
+                        ? "Restart runner"
+                        : "Resume"}
                   </button>
                 )}
               </div>
+                );
+              })()}
               <div className="mb-4 grid grid-cols-4 gap-2 rounded bg-white p-2 text-center">
                 <div>
                   <div className="text-[10px] text-wa-textMuted">Total</div>
