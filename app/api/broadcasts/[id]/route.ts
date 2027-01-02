@@ -41,13 +41,54 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!id) return NextResponse.json({ error: "invalid id" }, { status: 400 });
   const body = await req.json().catch(() => ({}));
   const action = String(body?.action || "");
-  if (action !== "resume" && action !== "pause") {
+  if (action !== "resume" && action !== "pause" && action !== "tag_failed") {
     return NextResponse.json({ error: "unknown action" }, { status: 400 });
   }
   const broadcast = db().prepare("SELECT id, name, status FROM broadcasts WHERE id = ?").get(id) as
     | { id: number; name: string; status: string }
     | undefined;
   if (!broadcast) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  if (action === "tag_failed") {
+    // Tag each failed recipient's contact based on the failure reason, so
+    // the user can target / exclude them in future broadcasts. Rules:
+    //   "Spam Rate limit"       → retry-ratelimit  (retry when tier resets)
+    //   "healthy ecosystem"     → retry-eco        (retry later w/ utility)
+    //   "Message undeliverable" → dead-number      (exclude from future)
+    //   "experiment"            → (no tag — Meta-side, no action helps)
+    const rules: Array<{ like: string; tag: string }> = [
+      { like: "%Spam Rate limit%", tag: "retry-ratelimit" },
+      { like: "%healthy ecosystem%", tag: "retry-eco" },
+      { like: "%Message undeliverable%", tag: "dead-number" },
+    ];
+    const results: Record<string, number> = {};
+    for (const r of rules) {
+      const stmt = db().prepare(
+        `UPDATE contacts
+            SET tags = json_insert(COALESCE(tags,'[]'), '$[#]', ?)
+          WHERE id IN (
+            SELECT DISTINCT br.contact_id FROM broadcast_recipients br
+             WHERE br.broadcast_id = ? AND br.status='failed' AND br.error LIKE ?
+          )
+            AND (tags IS NULL OR tags NOT LIKE ?)`,
+      );
+      const info = stmt.run(r.tag, id, r.like, `%"${r.tag}"%`);
+      results[r.tag] = Number(info.changes) || 0;
+    }
+    const total = Object.values(results).reduce((a, b) => a + b, 0);
+    logActivity({
+      user: { id: user.id, name: user.name, role: user.role },
+      action: "broadcast.tag_failed",
+      entityType: "broadcast",
+      entityId: id,
+      summary: `Tagged ${total} failed recipients on "${broadcast.name}" (${Object.entries(
+        results,
+      )
+        .map(([t, n]) => `${t}:${n}`)
+        .join(", ")})`,
+    });
+    return NextResponse.json({ ok: true, tagged: results, total });
+  }
 
   if (action === "pause") {
     // Manual pause. We flip the status to 'paused'; the in-flight runner's

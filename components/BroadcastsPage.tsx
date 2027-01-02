@@ -76,6 +76,7 @@ export function BroadcastsPage() {
   const [search, setSearch] = useState("");
   const [resuming, setResuming] = useState(false);
   const [recipFilter, setRecipFilter] = useState<"all" | "failed">("all");
+  const [tagging, setTagging] = useState(false);
 
   async function load() {
     const res = await fetch("/api/broadcasts", { cache: "no-store" });
@@ -426,6 +427,42 @@ export function BroadcastsPage() {
                         </li>
                       ))}
                     </ul>
+                    <button
+                      onClick={async () => {
+                        if (tagging) return;
+                        if (
+                          !confirm(
+                            "Tag failed recipients for retry?\n\n• Spam Rate limit → retry-ratelimit\n• Healthy ecosystem → retry-eco\n• Message undeliverable → dead-number\n\nYou can target these tags in a future broadcast, or use the Exclude Tags field to skip dead numbers.",
+                          )
+                        )
+                          return;
+                        setTagging(true);
+                        try {
+                          const res = await fetch(`/api/broadcasts/${detail.broadcast.id}`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "tag_failed" }),
+                          });
+                          const j = await res.json();
+                          if (!res.ok) {
+                            alert(j.error || "Tagging failed");
+                            return;
+                          }
+                          const parts = Object.entries(j.tagged || {})
+                            .map(([t, n]) => `${t}: ${n}`)
+                            .join("\n");
+                          alert(
+                            `Tagged ${j.total} contacts:\n${parts}\n\nUse the tags in your next broadcast.`,
+                          );
+                        } finally {
+                          setTagging(false);
+                        }
+                      }}
+                      disabled={tagging}
+                      className="mt-2 rounded bg-red-700 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                    >
+                      {tagging ? "Tagging…" : "Tag failed recipients for retry"}
+                    </button>
                   </div>
                 );
               })()}
