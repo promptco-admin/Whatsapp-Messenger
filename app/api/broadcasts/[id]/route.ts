@@ -41,13 +41,38 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!id) return NextResponse.json({ error: "invalid id" }, { status: 400 });
   const body = await req.json().catch(() => ({}));
   const action = String(body?.action || "");
-  if (action !== "resume") {
+  if (action !== "resume" && action !== "pause") {
     return NextResponse.json({ error: "unknown action" }, { status: 400 });
   }
   const broadcast = db().prepare("SELECT id, name, status FROM broadcasts WHERE id = ?").get(id) as
     | { id: number; name: string; status: string }
     | undefined;
   if (!broadcast) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  if (action === "pause") {
+    // Manual pause. We flip the status to 'paused'; the in-flight runner's
+    // mid-loop status check (every few recipients) picks this up and stops
+    // cleanly, leaving the remaining recipients as 'pending' for Resume.
+    if (broadcast.status !== "running" && broadcast.status !== "pending") {
+      return NextResponse.json(
+        {
+          error: `can only pause a running or pending broadcast (status=${broadcast.status})`,
+        },
+        { status: 409 },
+      );
+    }
+    db().prepare("UPDATE broadcasts SET status = 'paused' WHERE id = ?").run(id);
+    logActivity({
+      user: { id: user.id, name: user.name, role: user.role },
+      action: "broadcast.pause",
+      entityType: "broadcast",
+      entityId: id,
+      summary: `Broadcast "${broadcast.name}" paused by ${user.name}`,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  // action === "resume"
   // "paused" = safeguard or user paused; "running" = the previous runner
   // died (systemd restart, crash) but the row still reads running. In both
   // cases we re-queue as pending and re-trigger the runner, which is safe
