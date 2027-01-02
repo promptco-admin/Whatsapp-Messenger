@@ -146,8 +146,25 @@ export async function runBroadcast(broadcastId: number) {
 
   let consecutiveFailures = 0;
   let paused = false;
+  let manuallyPaused = false;
+  const statusStmt = database.prepare("SELECT status FROM broadcasts WHERE id = ?");
+  let sinceStatusCheck = 0;
+  const STATUS_CHECK_EVERY = 5;
 
   for (const r of recipients) {
+    // Every few iterations, re-read the broadcast's status so a user who
+    // flipped it to 'paused' (via the Pause button or directly in DB) can
+    // stop an in-flight runner without waiting for the loop to drain.
+    if (sinceStatusCheck >= STATUS_CHECK_EVERY) {
+      sinceStatusCheck = 0;
+      const cur = statusStmt.get(broadcastId) as { status: string } | undefined;
+      if (cur?.status === "paused") {
+        manuallyPaused = true;
+        paused = true;
+        break;
+      }
+    }
+    sinceStatusCheck++;
     if (r.unsubscribed_at) {
       database
         .prepare(
@@ -232,12 +249,15 @@ export async function runBroadcast(broadcastId: number) {
       | { total: number; sent: number; delivered: number; failed: number; name: string }
       | undefined;
     if (totals) {
+      const summary = manuallyPaused
+        ? `Broadcast "${totals.name}" paused by user: ${totals.sent}/${totals.total} sent, ${totals.failed} failed. Remaining recipients stay pending.`
+        : `Broadcast "${totals.name}" paused after ${MAX_CONSECUTIVE_FAILURES} consecutive failures: ${totals.sent}/${totals.total} sent, ${totals.failed} failed. Remaining recipients stay pending.`;
       logActivity({
         user: null,
         action: "broadcast.pause",
         entityType: "broadcast",
         entityId: broadcastId,
-        summary: `Broadcast "${totals.name}" paused after ${MAX_CONSECUTIVE_FAILURES} consecutive failures: ${totals.sent}/${totals.total} sent, ${totals.failed} failed. Remaining recipients stay pending.`,
+        summary,
         metadata: totals,
       });
     }

@@ -293,9 +293,44 @@ export function BroadcastsPage() {
                 const pendingLeft = (b.total || 0) - (b.sent || 0) - (b.failed || 0);
                 const canResume =
                   (b.status === "paused" || b.status === "running") && pendingLeft > 0;
+                const canPause = b.status === "running" && pendingLeft > 0;
                 return (
-              <div className="mb-2 flex items-center gap-2">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
                 <b>Status:</b> <StatusBadge status={detail.broadcast.status} />
+                {canPause && (
+                  <button
+                    onClick={async () => {
+                      if (resuming) return;
+                      if (
+                        !confirm(
+                          `Pause this broadcast? The runner will stop within a few seconds. ${pendingLeft} recipients will stay pending and you can Resume later.`,
+                        )
+                      )
+                        return;
+                      setResuming(true);
+                      try {
+                        const res = await fetch(`/api/broadcasts/${b.id}`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ action: "pause" }),
+                        });
+                        const j = await res.json();
+                        if (!res.ok) {
+                          alert(j.error || "Pause failed");
+                          return;
+                        }
+                        await load();
+                      } finally {
+                        setResuming(false);
+                      }
+                    }}
+                    disabled={resuming}
+                    className="ml-auto rounded bg-gray-700 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-gray-800 disabled:opacity-50"
+                    title="Pause this broadcast. Remaining recipients stay pending."
+                  >
+                    {resuming ? "Pausing…" : "Pause"}
+                  </button>
+                )}
                 {canResume && (
                   <button
                     onClick={async () => {
@@ -326,7 +361,9 @@ export function BroadcastsPage() {
                       }
                     }}
                     disabled={resuming}
-                    className={`ml-auto rounded px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50 ${
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50 ${
+                      canPause ? "" : "ml-auto"
+                    } ${
                       b.status === "running"
                         ? "bg-blue-600 hover:bg-blue-700"
                         : "bg-amber-600 hover:bg-amber-700"
