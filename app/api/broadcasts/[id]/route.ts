@@ -48,9 +48,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     | { id: number; name: string; status: string }
     | undefined;
   if (!broadcast) return NextResponse.json({ error: "not found" }, { status: 404 });
-  if (broadcast.status !== "paused") {
+  // "paused" = safeguard or user paused; "running" = the previous runner
+  // died (systemd restart, crash) but the row still reads running. In both
+  // cases we re-queue as pending and re-trigger the runner, which is safe
+  // because runBroadcast only picks up recipients whose status is pending.
+  if (broadcast.status !== "paused" && broadcast.status !== "running") {
     return NextResponse.json(
-      { error: `can only resume a paused broadcast (status=${broadcast.status})` },
+      {
+        error: `can only resume a paused or stalled broadcast (status=${broadcast.status})`,
+      },
       { status: 409 },
     );
   }
@@ -60,7 +66,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     action: "broadcast.resume",
     entityType: "broadcast",
     entityId: id,
-    summary: `Broadcast "${broadcast.name}" resumed by ${user.name}`,
+    summary: `Broadcast "${broadcast.name}" resumed by ${user.name} (was ${broadcast.status})`,
   });
   runBroadcast(id).catch((e) => console.error("broadcast resume error", e));
   return NextResponse.json({ ok: true });
