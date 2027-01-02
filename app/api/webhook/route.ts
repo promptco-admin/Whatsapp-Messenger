@@ -643,8 +643,10 @@ export async function POST(req: Request) {
           if (recipient) {
             const prev = recipient.status;
             db()
-              .prepare("UPDATE broadcast_recipients SET status = ? WHERE id = ?")
-              .run(mapped, recipient.id);
+              .prepare(
+                "UPDATE broadcast_recipients SET status = ?, error = COALESCE(?, error) WHERE id = ?",
+              )
+              .run(mapped, mapped === "failed" ? err : null, recipient.id);
             if (mapped === "delivered" && prev !== "delivered" && prev !== "read") {
               db()
                 .prepare("UPDATE broadcasts SET delivered = delivered + 1 WHERE id = ?")
