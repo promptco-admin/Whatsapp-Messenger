@@ -59,6 +59,7 @@ export function BroadcastComposer({
   const [audienceMode, setAudienceMode] = useState<"segment" | "manual">("segment");
   const [manualIds, setManualIds] = useState<number[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [excludeTags, setExcludeTags] = useState<string[]>(["dead-number"]);
 
   useEffect(() => {
     if (!open) return;
@@ -195,6 +196,7 @@ export function BroadcastComposer({
         variable_mapping: mapping,
         buttons: dynamicButtons.length ? dynamicButtons : undefined,
         scheduled_for: scheduledIso,
+        exclude_tags: excludeTags,
       };
       if (needsHeaderMedia) {
         payload.header = {
@@ -430,6 +432,40 @@ export function BroadcastComposer({
                   </div>
                 )}
               </div>
+              )}
+              {audienceMode === "segment" && (
+                <div className="mt-3 border-t border-wa-border pt-3">
+                  <label className="mb-1 block text-xs text-wa-textMuted">
+                    Exclude tags (optional)
+                  </label>
+                  <div className="mb-1 text-[10px] text-wa-textMuted">
+                    Contacts with any of these tags will be skipped.
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {tags.map((t) => {
+                      const on = excludeTags.includes(t);
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() =>
+                            setExcludeTags((prev) =>
+                              on ? prev.filter((x) => x !== t) : [...prev, t],
+                            )
+                          }
+                          className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                            on
+                              ? "border-red-400 bg-red-100 text-red-800"
+                              : "border-wa-border bg-white text-wa-textMuted hover:bg-wa-panel"
+                          }`}
+                        >
+                          {on ? "✓ " : ""}
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
             </div>
 

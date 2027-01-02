@@ -48,6 +48,9 @@ export async function POST(req: Request) {
   const contact_ids: number[] = Array.isArray(body.contact_ids)
     ? body.contact_ids.map(Number).filter(Boolean)
     : [];
+  const exclude_tags: string[] = Array.isArray(body.exclude_tags)
+    ? body.exclude_tags.map((t: any) => String(t).trim()).filter(Boolean)
+    : [];
 
   // scheduled_for: accept ISO string; if it's in the future, mark as scheduled
   let scheduled_for: string | null = null;
@@ -78,6 +81,20 @@ export async function POST(req: Request) {
       )
       .all(...resolvedIds) as Array<{ id: number }>;
     resolvedIds = valid.map((r) => r.id);
+  }
+
+  // Apply exclude_tags: drop any contact whose tags JSON contains any of the
+  // excluded tag names. Used to skip "dead-number", "do-not-contact" etc.
+  if (exclude_tags.length > 0 && resolvedIds.length > 0) {
+    const placeholders = resolvedIds.map(() => "?").join(",");
+    const likeClauses = exclude_tags.map(() => "tags LIKE ?").join(" OR ");
+    const excludedRows = db()
+      .prepare(
+        `SELECT id FROM contacts WHERE id IN (${placeholders}) AND (${likeClauses})`,
+      )
+      .all(...resolvedIds, ...exclude_tags.map((t) => `%"${t}"%`)) as Array<{ id: number }>;
+    const excludedSet = new Set(excludedRows.map((r) => r.id));
+    resolvedIds = resolvedIds.filter((id) => !excludedSet.has(id));
   }
 
   if (resolvedIds.length === 0) {
